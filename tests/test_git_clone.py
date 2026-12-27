@@ -1,11 +1,20 @@
 import os
 import tarfile
 import pytest
+import git
 import git_platforms_synchro
+from packaging.version import Version
 from modules.utils import delete_temporary_repo_git_directory
 from pytest_httpserver import HTTPServer
 from git import GitCommandError
 from tests.test_utils import get_url_root
+
+
+def is_git_supported_http_retryStatusCodes() -> bool:
+    git_version = Version(git.Git().version().split()[-1])
+    if git_version >= Version("2.98"):
+        return True
+    return False
 
 
 def test_cloned_reuse(caplog: pytest.LogCaptureFixture):
@@ -19,6 +28,10 @@ def test_cloned_reuse(caplog: pytest.LogCaptureFixture):
 
 def test_cloned_new(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
     delete_temporary_repo_git_directory()
+
+    # for testing http retry directly (git >= 2.98)
+    if is_git_supported_http_retryStatusCodes():
+        httpserver.expect_oneshot_request('/spring-projects/spring-petclinic.git/info/refs').respond_with_data(status=502)
 
     httpserver.expect_request(
         '/spring-projects/spring-petclinic.git/info/refs',
@@ -90,6 +103,10 @@ def test_mirror_reuse(caplog: pytest.LogCaptureFixture):
 
 def test_mirror_new(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
     delete_temporary_repo_git_directory()
+
+    # for testing http retry directly
+    if is_git_supported_http_retryStatusCodes():
+        httpserver.expect_oneshot_request('/spring-projects/spring-petclinic.git/info/refs').respond_with_data(status=502)
 
     httpserver.expect_request(
         '/spring-projects/spring-petclinic.git/info/refs',
