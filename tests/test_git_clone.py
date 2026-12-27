@@ -11,7 +11,10 @@ from tests.test_utils import get_url_root
 
 
 def is_git_supported_http_retryStatusCodes() -> bool:
-    git_version = Version(git.Git().version().split()[-1])
+    git_version_string = git.Git().version().split()[-1]
+    # remove "local" version, like "2.56.1.windows.2", want 2.56.1
+    git_version_string = ".".join(git_version_string.split(".")[:3])
+    git_version = Version(git_version_string)
     if git_version >= Version("2.98"):
         return True
     return False
