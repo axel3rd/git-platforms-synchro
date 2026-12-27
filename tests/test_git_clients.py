@@ -34,14 +34,14 @@ def test_check_inputs():
         check_input(None, 'empty')  # NOSONAR : Test wanted
 
 
-def test_type_undefined(caplog: pytest.LogCaptureFixture):
+def test_type_undefined():
     with pytest.raises(ValueError, match=re.escape('Type "None" not supported or not detected from URL "https://fake.url.dev". Or python client dependency not installed - Bitbucket (atlassian-python-api): True, Gerrit (python-gerrit-api): True, Gitea (py-gitea): True, GitLab (python-gitlab): True, GitHub (PyGithub): True.')):
         GitClientFactory.create_client('https://fake.url.dev')
     with pytest.raises(ValueError, match=re.escape('Type "" not supported or not detected from URL "https://fake.url.dev". Or python client dependency not installed - Bitbucket (atlassian-python-api): True, Gerrit (python-gerrit-api): True, Gitea (py-gitea): True, GitLab (python-gitlab): True, GitHub (PyGithub): True.')):
         GitClientFactory.create_client('https://fake.url.dev', '')
 
 
-def test_github_proxy(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_github_proxy(httpserver: HTTPServer):
     proxy = get_url_root(httpserver)
     with pytest.raises(NotImplementedError, match=re.escape('Proxy not implemented yet for GitHubClient (PyGithub#2426). Please use HTTP_PROXY/HTTPS_PROXY/NO_PROXY environment variables.')):
         GitClientFactory.create_client('https://fake.url.dev', 'github', 'ghu_xxxx', proxy=proxy)
@@ -57,7 +57,18 @@ def test_github_connection_params():
     assert github.get_password() == 'password'
 
 
-def test_github_gets(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_github_retry_http(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+    expect_request(httpserver, 'github', '/users/spring-projects')
+    httpserver.expect_oneshot_request('/users/spring-projects/repos').respond_with_data(status=502)
+    expect_request(httpserver, 'github', '/users/spring-projects/repos')
+
+    github = GitClientFactory.create_client(get_url_root(httpserver), 'github', 'ghu_xxxx')
+
+    assert len(github.get_repos('spring-projects')) == 30
+    assert 'GithubRetry' in caplog.text
+
+
+def test_github_gets(httpserver: HTTPServer):
     expect_request(httpserver, 'github', '/users/spring-projects')
     expect_request(httpserver, 'github', '/users/spring-projects/repos')
     expect_request(httpserver, 'github', '/repos/spring-projects/spring-petclinic')
@@ -77,7 +88,7 @@ def test_github_gets(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
     assert github.get_tags('spring-projects', 'spring-petclinic')['1.5.x'] == 'c36452a2c34443ae26b4ecbba4f149906af14717'
 
 
-def test_github_org_create_repo(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_github_org_create_repo(httpserver: HTTPServer):
     expect_request(httpserver, 'github', '/orgs/spring-projects')
     httpserver.expect_oneshot_request('/orgs/spring-projects/repos', method='POST').respond_with_data(status=201)
 
@@ -86,7 +97,7 @@ def test_github_org_create_repo(httpserver: HTTPServer, caplog: pytest.LogCaptur
     github.create_repo('spring-projects', 'new-repo')
 
 
-def test_github_user_create_repo(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_github_user_create_repo(httpserver: HTTPServer):
     httpserver.expect_request('/orgs/spring-projects').respond_with_data(status=404)
     httpserver.expect_oneshot_request('/user/repos', method='POST').respond_with_data(status=201)
 
@@ -95,7 +106,7 @@ def test_github_user_create_repo(httpserver: HTTPServer, caplog: pytest.LogCaptu
     github.create_repo('spring-projects', 'new-repo')
 
 
-def test_github_empty_branches_tags(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_github_empty_branches_tags(httpserver: HTTPServer):
     expect_request(httpserver, 'github', '/users/spring-projects')
     expect_request(httpserver, 'github', '/repos/spring-projects/spring-petclinic')
     httpserver.expect_request('/repos/spring-projects/spring-petclinic/branches').respond_with_data('[]')
@@ -106,7 +117,7 @@ def test_github_empty_branches_tags(httpserver: HTTPServer, caplog: pytest.LogCa
     assert len(github.get_tags('spring-projects', 'spring-petclinic')) == 0
 
 
-def test_github_errors_has_repo(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_github_errors_has_repo(httpserver: HTTPServer):
     expect_request(httpserver, 'github', '/users/spring-projects')
     httpserver.expect_request('/repos/spring-projects/spring-petclinic').respond_with_data(status=442)
     github = GitClientFactory.create_client(get_url_root(httpserver), 'github', 'ghu_xxxx')
@@ -114,14 +125,14 @@ def test_github_errors_has_repo(httpserver: HTTPServer, caplog: pytest.LogCaptur
         github.has_repo('spring-projects', 'spring-petclinic')
 
 
-def test_github_errors_create_repo(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_github_errors_create_repo(httpserver: HTTPServer):
     httpserver.expect_request('/orgs/spring-projects').respond_with_data(status=442)
     github = GitClientFactory.create_client(get_url_root(httpserver), 'github', 'ghu_xxxx')
     with pytest.raises(GithubException, match='442'):
         github.create_repo('spring-projects', 'spring-petclinic', 'fake')
 
 
-def test_github_delete_branch_exist(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_github_delete_branch_exist(httpserver: HTTPServer):
     expect_request(httpserver, 'github', '/users/spring-projects')
     expect_request(httpserver, 'github', '/repos/spring-projects/spring-petclinic')
     expect_request(httpserver, 'github', '/repos/spring-projects/spring-petclinic/git/ref/heads/springboot3')
@@ -129,7 +140,7 @@ def test_github_delete_branch_exist(httpserver: HTTPServer, caplog: pytest.LogCa
     github.delete_branch('spring-projects', 'spring-petclinic', 'springboot3')
 
 
-def test_github_delete_branch_not_exist(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_github_delete_branch_not_exist(httpserver: HTTPServer):
     expect_request(httpserver, 'github', '/users/spring-projects')
     expect_request(httpserver, 'github', '/repos/spring-projects/spring-petclinic')
     httpserver.expect_request('/repos/spring-projects/spring-petclinic/git/ref/heads/springboot3').respond_with_data(status=404)
@@ -154,7 +165,19 @@ def test_gitea_connection_params():
     assert gitea.get_url() == 'https://fake.url.dev'
 
 
-def test_gitea_gets(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_gitea_retry_http(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+    expect_request(httpserver, 'gitea', '/api/v1/users/MyOrg')
+    expect_request(httpserver, 'gitea', '/api/v1/users/MyOrg/repos', query_string='page=1')
+    httpserver.expect_oneshot_request('/api/v1/users/MyOrg/repos', query_string='page=2').respond_with_data(status=502)
+    httpserver.expect_request('/api/v1/users/MyOrg/repos', query_string='page=2').respond_with_json([])
+
+    gitea = GitClientFactory.create_client(get_url_root(httpserver), 'gitea', 'foo', 'bar')
+
+    assert len(gitea.get_repos('MyOrg')) == 2
+    assert 'Retry' in caplog.text
+
+
+def test_gitea_gets(httpserver: HTTPServer):
     expect_request(httpserver, 'gitea', '/api/v1/users/MyOrg')
     expect_request(httpserver, 'gitea', '/api/v1/users/MyOrg/repos', query_string='page=1')
     httpserver.expect_request('/api/v1/users/MyOrg/repos', query_string='page=2').respond_with_json([])
@@ -177,7 +200,7 @@ def test_gitea_gets(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
     assert gitea.get_tags('MyOrg', 'spring-petclinic')['1.5.x'] == 'c36452a2c34443ae26b4ecbba4f149906af14717'
 
 
-def test_gitea_org_create_repo(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_gitea_org_create_repo(httpserver: HTTPServer):
     expect_request(httpserver, 'gitea', '/api/v1/orgs/MyOrg')
     httpserver.expect_request('/api/v1/orgs/MyOrg/repos', method='POST').respond_with_json(status=201, response_json={
         'id': 42,
@@ -188,7 +211,7 @@ def test_gitea_org_create_repo(httpserver: HTTPServer, caplog: pytest.LogCapture
     gitea.create_repo('MyOrg', 'new-repo', 'A new repo')
 
 
-def test_gitea_user_create_repo(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_gitea_user_create_repo(httpserver: HTTPServer):
     httpserver.expect_request('/api/v1/orgs/MyOrg').respond_with_data(status=404)
     expect_request(httpserver, 'gitea', '/api/v1/users/MyOrg')
     httpserver.expect_request('/api/v1/user/repos', method='POST').respond_with_json(status=201, response_json={'id': 42, 'name': 'spring-petclinic'})
@@ -198,7 +221,7 @@ def test_gitea_user_create_repo(httpserver: HTTPServer, caplog: pytest.LogCaptur
     gitea.create_repo('MyOrg', 'new-repo', 'A new repo')
 
 
-def test_gitea_empty_branches_tags(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_gitea_empty_branches_tags(httpserver: HTTPServer):
     expect_request(httpserver, 'gitea', '/api/v1/orgs/MyOrg')
     expect_request(httpserver, 'gitea', '/api/v1/repos/MyOrg/spring-ai-examples-empty')
     httpserver.expect_request('/api/v1/repos/MyOrg/spring-ai-examples-empty/branches').respond_with_data('[]')
@@ -258,13 +281,13 @@ def test_gitea_pagination_branches_and_tags(httpserver: HTTPServer):
     assert 'v1.1766188064' in tags
 
 
-def test_gitea_delete_branch_exist(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_gitea_delete_branch_exist(httpserver: HTTPServer):
     httpserver.expect_request('/api/v1/repos/MyOrg/spring-petclinic/branches/some-branch', method='DELETE').respond_with_data()
     gitea = GitClientFactory.create_client(get_url_root(httpserver), 'gitea', 'foo', 'bar')
     gitea.delete_branch('MyOrg', 'spring-petclinic', 'some-branch')
 
 
-def test_gitea_delete_branch_not_exist(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_gitea_delete_branch_not_exist(httpserver: HTTPServer):
     httpserver.expect_request('/api/v1/repos/MyOrg/spring-petclinic/branches/some-branch', method='DELETE').respond_with_data(status=500)
     gitea = GitClientFactory.create_client(get_url_root(httpserver), 'gitea', 'foo', 'bar')
     with pytest.raises(GiteaApiException, match='500'):
@@ -287,7 +310,17 @@ def test_bitbucket_connection_params():
     assert bitbucket.get_url() == 'https://fake.url.dev'
 
 
-def test_bitbucket_gets(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_bitbucket_retry_http(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+    httpserver.expect_oneshot_request('/rest/api/1.0/projects/MyOrg/repos').respond_with_data(status=502)
+    expect_request(httpserver, 'bitbucket', '/rest/api/1.0/projects/MyOrg/repos')
+
+    bitbucket = GitClientFactory.create_client(get_url_root(httpserver), 'bitbucket', 'fake_token')
+
+    assert len(bitbucket.get_repos('MyOrg')) == 2
+    assert 'Retry' in caplog.text
+
+
+def test_bitbucket_gets(httpserver: HTTPServer):
     expect_request(httpserver, 'bitbucket', '/rest/api/1.0/projects/MyOrg/repos')
     expect_request(httpserver, 'bitbucket', '/rest/api/1.0/projects/MyOrg/repos/spring-petclinic')
     expect_request(httpserver, 'bitbucket', '/rest/api/1.0/projects/MyOrg/repos/spring-petclinic/branches')
@@ -306,7 +339,7 @@ def test_bitbucket_gets(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture
     assert bitbucket.get_tags('MyOrg', 'spring-petclinic')['1.5.x'] == 'c36452a2c34443ae26b4ecbba4f149906af14717'
 
 
-def test_bitbucket_create_repo(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_bitbucket_create_repo(httpserver: HTTPServer):
     httpserver.expect_oneshot_request('/rest/api/1.0/projects/MyOrg/repos', method='POST').respond_with_json(status=201, response_json={
         'id': 42,
         'slug': 'new-repo',
@@ -321,7 +354,7 @@ def test_bitbucket_create_repo(httpserver: HTTPServer, caplog: pytest.LogCapture
     bitbucket.create_repo('MyOrg', 'new-repo')
 
 
-def test_bitbucket_empty_branches_tags(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_bitbucket_empty_branches_tags(httpserver: HTTPServer):
     expect_request(httpserver, 'bitbucket', '/rest/api/1.0/projects/MyOrg/repos')
     expect_request(httpserver, 'bitbucket', '/rest/api/1.0/projects/MyOrg/repos/spring-ai-examples')
     expect_request(httpserver, 'bitbucket', '/rest/api/1.0/projects/MyOrg/repos/spring-ai-examples/branches')
@@ -333,14 +366,14 @@ def test_bitbucket_empty_branches_tags(httpserver: HTTPServer, caplog: pytest.Lo
     assert len(bitbucket.get_tags('MyOrg', 'spring-ai-examples')) == 0
 
 
-def test_bitbucket_bad_clone_url_http(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_bitbucket_bad_clone_url_http(httpserver: HTTPServer):
     expect_request(httpserver, 'bitbucket', '/rest/api/1.0/projects/MyOrg/repos/spring-ai-examples-no-clone-url-http')
     bitbucket = GitClientFactory.create_client(get_url_root(httpserver), 'bitbucket', 'fake_token')
     with pytest.raises(ValueError, match='Cannot not found http clone link'):
         bitbucket.get_repo_clone_url('MyOrg', 'spring-ai-examples-no-clone-url-http')
 
 
-def test_bitbucket_delete_branch(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_bitbucket_delete_branch(httpserver: HTTPServer):
     # In bitbucket, no difference between branch exist or not ... HTTP 204 in both case
     httpserver.expect_oneshot_request('/rest/branch-utils/1.0/projects/MyOrg/repos/spring-ai-examples/branches',
                                       method='DELETE', json={'name': 'test'}).respond_with_data(status=204)
@@ -373,7 +406,18 @@ def test_gitlab_connection_params():
     assert gitlab.get_password() == 'glpat-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
 
 
-def test_gitlab_gets(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_gitlab_retry_http(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+    expect_request(httpserver, 'gitlab', '/api/v4/users', 'username=axel3rd')
+    httpserver.expect_oneshot_request('/api/v4/users/42/projects').respond_with_data(status=502)
+    expect_request(httpserver, 'gitlab', '/api/v4/users/42/projects', 'include_subgroups=True')
+
+    gitlab = GitClientFactory.create_client(get_url_root(httpserver), 'gitlab', 'glpat-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx')
+
+    assert len(gitlab.get_repos('axel3rd')) == 2
+    assert 'Retry' in caplog.text
+
+
+def test_gitlab_gets(httpserver: HTTPServer):
     expect_request(httpserver, 'gitlab', '/api/v4/users', 'username=axel3rd')
     expect_request(httpserver, 'gitlab', '/api/v4/users/42/projects', 'include_subgroups=True')
     expect_request(httpserver, 'gitlab', '/api/v4/projects/axel3rd/spring-petclinic')
@@ -393,7 +437,7 @@ def test_gitlab_gets(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
     assert gitlab.get_tags('axel3rd', 'spring-petclinic')['1.5.x'] == 'c36452a2c34443ae26b4ecbba4f149906af14717'
 
 
-def test_gitlab_create_repo(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_gitlab_create_repo(httpserver: HTTPServer):
     httpserver.expect_request('/api/v4/projects', method='POST').respond_with_json(status=201, response_json={
         'id': 42,
         'name': 'new-repo'})
@@ -403,7 +447,7 @@ def test_gitlab_create_repo(httpserver: HTTPServer, caplog: pytest.LogCaptureFix
     gitlab.create_repo('axel3rd', 'new-repo')
 
 
-def test_gitlab_empty_branches_tags(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_gitlab_empty_branches_tags(httpserver: HTTPServer):
     expect_request(httpserver, 'gitlab', '/api/v4/users', 'username=axel3rd')
     expect_request(httpserver, 'gitlab', '/api/v4/users/42/projects', 'include_subgroups=True')
     expect_request(httpserver, 'gitlab', '/api/v4/projects/axel3rd/spring-petclinic')
@@ -416,21 +460,21 @@ def test_gitlab_empty_branches_tags(httpserver: HTTPServer, caplog: pytest.LogCa
     assert len(gitlab.get_tags('axel3rd', 'spring-petclinic')) == 0
 
 
-def test_gitlab_errors_has_repo(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_gitlab_errors_has_repo(httpserver: HTTPServer):
     httpserver.expect_request('/api/v4/projects/axel3rd/spring-petclinic').respond_with_data(status=442)
     gitlab = GitClientFactory.create_client(get_url_root(httpserver), 'gitlab', 'glpat-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx')
     with pytest.raises(GitlabError, match='442'):
         gitlab.has_repo('axel3rd', 'spring-petclinic')
 
 
-def test_gitlab_delete_branch_exist(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_gitlab_delete_branch_exist(httpserver: HTTPServer):
     expect_request(httpserver, 'gitlab', '/api/v4/projects/axel3rd/spring-petclinic')
     httpserver.expect_request('/api/v4/projects/78242723/repository/branches/some-branch', method='DELETE').respond_with_data()
     gitlab = GitClientFactory.create_client(get_url_root(httpserver), 'gitlab', 'glpat-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx')
     gitlab.delete_branch('axel3rd', 'spring-petclinic', 'some-branch')
 
 
-def test_gitlab_delete_branch_not_exist(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_gitlab_delete_branch_not_exist(httpserver: HTTPServer):
     expect_request(httpserver, 'gitlab', '/api/v4/projects/axel3rd/spring-petclinic')
     httpserver.expect_request('/api/v4/projects/78242723/repository/branches/some-branch', method='DELETE').respond_with_data(status=404)
     gitlab = GitClientFactory.create_client(get_url_root(httpserver), 'gitlab', 'glpat-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx')
@@ -454,7 +498,17 @@ def test_gerrit_connection_params():
     assert gerrit.get_url() == 'https://fake.url.dev'
 
 
-def test_gerrit_gets(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_gerrit_retry_http(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+    httpserver.expect_oneshot_request('/a/projects/').respond_with_data(status=502)
+    expect_request(httpserver, 'gerrit', '/a/projects/', 'all=1&d=0')
+
+    gerrit = GitClientFactory.create_client(get_url_root(httpserver), 'gerrit', 'foo', 'bar')
+
+    assert len(gerrit.get_repos('')) == 104
+    assert 'Retry' in caplog.text
+
+
+def test_gerrit_gets(httpserver: HTTPServer):
     expect_request(httpserver, 'gerrit', '/a/projects/', 'all=1&d=0')
     expect_request(httpserver, 'gerrit', '/a/projects/test-repo')
     expect_request(httpserver, 'gerrit', '/a/projects/test-repo/description')
@@ -474,7 +528,7 @@ def test_gerrit_gets(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
     assert gerrit.get_tags('', 'test-repo')['tag-1'] == '1fdc5f22d58eeb8ea2395f81d84854439141a848'
 
 
-def test_gerrit_create_repo(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_gerrit_create_repo(httpserver: HTTPServer):
     httpserver.expect_oneshot_request('/a/projects/test-repo', method='GET').respond_with_data(status=404)
     httpserver.expect_oneshot_request('/a/projects/test-repo', method='PUT').respond_with_data(status=201)
     # On creation, Gerrit get project twice
@@ -486,7 +540,7 @@ def test_gerrit_create_repo(httpserver: HTTPServer, caplog: pytest.LogCaptureFix
     gerrit.create_repo('', 'test-repo')
 
 
-def test_gerrit_empty_branches_tags(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_gerrit_empty_branches_tags(httpserver: HTTPServer):
     expect_request(httpserver, 'gerrit', '/a/projects/test-repo-1')
     expect_request(httpserver, 'gerrit', '/a/projects/test-repo-1/branches/', 'n=0&s=0')
     httpserver.expect_request('/a/projects/test-repo-1/tags/', query_string='n=0&s=0').respond_with_data('[]')
@@ -497,7 +551,7 @@ def test_gerrit_empty_branches_tags(httpserver: HTTPServer, caplog: pytest.LogCa
     assert len(gerrit.get_tags('', 'test-repo-1')) == 0
 
 
-def test_gerrit_delete_branch_exist(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_gerrit_delete_branch_exist(httpserver: HTTPServer):
     expect_request(httpserver, 'gerrit', '/a/projects/test-repo')
     httpserver.expect_oneshot_request('/a/projects/test-repo/branches/test').respond_with_json({'ref': 'refs/heads/test', 'revision': '0000000000'})
     httpserver.expect_oneshot_request('/a/projects/test-repo/branches/test').respond_with_json({'ref': 'refs/heads/test', 'revision': '0000000000'})
@@ -507,7 +561,7 @@ def test_gerrit_delete_branch_exist(httpserver: HTTPServer, caplog: pytest.LogCa
     gerrit.delete_branch('', 'test-repo', 'test')
 
 
-def test_gerrit_delete_branch_not_exist(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_gerrit_delete_branch_not_exist(httpserver: HTTPServer):
     expect_request(httpserver, 'gerrit', '/a/projects/test-repo')
     httpserver.expect_oneshot_request('/a/projects/test-repo/branches/test').respond_with_json({'ref': 'refs/heads/test', 'revision': '0000000000'})
     httpserver.expect_oneshot_request('/a/projects/test-repo/branches/test').respond_with_json({'ref': 'refs/heads/test', 'revision': '0000000000'})

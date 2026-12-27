@@ -51,7 +51,8 @@ def git_clone(url: str, mirror: bool = False, disable_ssl_verify: bool = False, 
         else:
             delete_temporary_repo_git_directory()
     logging.debug('Cloning repo %s', url)
-    options = ['--config credential.helper=""']
+    # http.maxRetries works fine for 429 since a while ... but http.retryStatusCodes is supported in git >=2.98
+    options = ['--config credential.helper="" --config http.maxRetries=5 --config http.retryStatusCodes="408,429,502,503,504,522,524"']
     if disable_ssl_verify:
         options += ['--config http.sslVerify=false']
     if proxy:
