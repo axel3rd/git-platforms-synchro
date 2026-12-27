@@ -1,6 +1,9 @@
 import sys
 import re
 from abc import ABC
+from requests import Session
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 try:
     from atlassian import Bitbucket
     BITBUCKET_AVAILABLE = True
@@ -50,6 +53,13 @@ def check_input(param: str, message: str):
 def check_inputs(org: str, repo: str = None):
     check_input(org, MSG_EMPTY_ORG)
     check_input(repo, MSG_EMPTY_REPO)
+
+
+def apply_retry(session: Session):
+    retry_strategy = Retry(total=5, backoff_factor=1, status_forcelist=[408, 429, 502, 503, 504, 522, 524])
+    adapter = HTTPAdapter(max_retries=retry_strategy)
+    session.mount("http://", adapter)
+    session.mount("https://", adapter)
 
 
 class GitClient(ABC):
@@ -106,6 +116,7 @@ class BitbucketClient(GitClient):
         self.bitbucket._session.proxies = {'http': proxy, 'https': proxy}
         self.login_or_token = login_or_token
         self.password = password
+        apply_retry(self.bitbucket._session)
 
     def get_login_or_token(self) -> str:
         return self.login_or_token
@@ -169,10 +180,10 @@ class GerritCodeReviewClient(GitClient):
         self.url = url
         self.login_or_token = login_or_token
         self.password = password
-        session = None
+        session = requests.Session()
         if proxy is not None:
-            session = requests.Session()
             session.proxies.update({'http': proxy, 'https': proxy})
+        apply_retry(session)
         self.gerrit = GerritClient(base_url=url, username=login_or_token, password=password, ssl_verify=ssl_verify, session=session)
 
     def get_login_or_token(self) -> str:
@@ -249,6 +260,7 @@ class GiteaClient(GitClient):
             login_or_token, password), verify=ssl_verify, proxy=proxy)
         self.login_or_token = login_or_token
         self.password = password
+        apply_retry(self.gitea.requests)
 
     def get_login_or_token(self) -> str:
         return self.login_or_token
@@ -410,7 +422,7 @@ class GitLabClient(GitClient):
         self.url = url
         self.login_or_token = login_or_token
         self.password = password
-        session = None
+        session = requests.Session()
         private_token = None
         http_username = None
         http_password = None
@@ -422,8 +434,8 @@ class GitLabClient(GitClient):
             http_username = login_or_token
             http_password = password
         if proxy is not None:
-            session = requests.Session()
             session.proxies.update({'http': proxy, 'https': proxy})
+        apply_retry(session)
 
         self.gitlab = Gitlab(
             self.url,
