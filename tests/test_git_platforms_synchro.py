@@ -194,13 +194,14 @@ def test_from_github_empty_repo(httpserver: HTTPServer, caplog: pytest.LogCaptur
     assert 'Repository has no branches on "from" platform, skipping.' in caplog.text
 
 
-def test_from_github_to_gitea_mirror_create(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_from_github_to_gitea_repo_create(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
     prepare_github_with_spring_projects(httpserver)
 
     # Gitea with "Empty" org
     expect_request(httpserver, 'gitea', '/api/v1/orgs/MyOrg')
     httpserver.expect_request('/api/v1/users/MyOrg/repos', query_string='page=1').respond_with_json([])
     httpserver.expect_oneshot_request('/api/v1/repos/MyOrg/spring-petclinic').respond_with_data(status=404)
+    httpserver.expect_request('/api/v1/repos/MyOrg/spring-petclinic/branches', query_string='page=1').respond_with_json([])
     httpserver.expect_request(
         '/api/v1/orgs/MyOrg/repos',
         method='POST').respond_with_json(
@@ -214,7 +215,7 @@ def test_from_github_to_gitea_mirror_create(httpserver: HTTPServer, caplog: pyte
     # httpserver doesn't support KeepAlive, so we need to mock the git clone
     # as already existing bare directory (reuse mechanism) and mock the git
     # push failure
-    mock_cloned_repo(httpserver, bare=True)
+    mock_cloned_repo(httpserver)
     httpserver.expect_request(
         '/MyOrg/spring-petclinic.git/info/refs',
         query_string='service=git-receive-pack',
@@ -225,12 +226,12 @@ def test_from_github_to_gitea_mirror_create(httpserver: HTTPServer, caplog: pyte
         with pytest.raises(GitCommandError):
             git_platforms_synchro.main()
 
-    assert 'Repository does not exist on "to" plaform, create as mirror...' in caplog.text
+    assert 'Repository does not exist on "to" plaform, create it...' in caplog.text
     assert 'Reusing existing cloned repo ' + get_url_root(httpserver) + '/spring-projects/spring-petclinic.git' in caplog.text
     assert 'The requested URL returned error: 542' in caplog.text
 
 
-def test_from_github_to_gitea_mirror_exist(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+def test_from_github_to_gitea_repo_exist(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
     prepare_github_with_spring_projects(httpserver)
 
     # Gitea with "Empty" org
@@ -244,7 +245,7 @@ def test_from_github_to_gitea_mirror_exist(httpserver: HTTPServer, caplog: pytes
     # httpserver doesn't support KeepAlive, so we need to mock the git clone
     # as already existing bare directory (reuse mechanism) and mock the git
     # push failure
-    mock_cloned_repo(httpserver, bare=True)
+    mock_cloned_repo(httpserver)
     httpserver.expect_request(
         '/MyOrg/spring-petclinic.git/info/refs',
         query_string='service=git-receive-pack',
@@ -255,7 +256,6 @@ def test_from_github_to_gitea_mirror_exist(httpserver: HTTPServer, caplog: pytes
         with pytest.raises(GitCommandError):
             git_platforms_synchro.main()
 
-    assert 'Repository has no branches on "to" platform, synchronize as mirror...' in caplog.text
     assert 'Reusing existing cloned repo ' + get_url_root(httpserver) + '/spring-projects/spring-petclinic.git' in caplog.text
     assert 'The requested URL returned error: 542' in caplog.text
 
@@ -264,7 +264,7 @@ def test_from_github_to_gitea_sync_real(httpserver: HTTPServer, caplog: pytest.L
     # httpserver doesn't support KeepAlive, so we need to mock the git clone
     # as already existing bare directory (reuse mechanism) and mock the git
     # push failure
-    mock_cloned_repo(httpserver, bare=False)
+    mock_cloned_repo(httpserver)
     httpserver.expect_request(
         '/MyOrg/spring-petclinic.git/info/refs',
         query_string='service=git-receive-pack',
@@ -328,7 +328,7 @@ def test_from_github_to_gitea_tags_only_real(httpserver: HTTPServer, caplog: pyt
     # httpserver doesn't support KeepAlive, so we need to mock the git clone
     # as already existing bare directory (reuse mechanism) and mock the git
     # push failure
-    mock_cloned_repo(httpserver, bare=False)
+    mock_cloned_repo(httpserver)
     httpserver.expect_request(
         '/MyOrg/spring-petclinic.git/info/refs',
         query_string='service=git-receive-pack',
