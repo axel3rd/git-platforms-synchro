@@ -231,6 +231,20 @@ def test_from_github_to_gitea_repo_create(httpserver: HTTPServer, caplog: pytest
     assert 'The requested URL returned error: 542' in caplog.text
 
 
+def test_from_github_to_gitea_repo_create_dry_run(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+    prepare_github_with_spring_projects(httpserver)
+
+    expect_request(httpserver, 'gitea', '/api/v1/orgs/MyOrg')
+    httpserver.expect_request('/api/v1/users/MyOrg/repos', query_string='page=1').respond_with_json([])
+    httpserver.expect_oneshot_request('/api/v1/repos/MyOrg/spring-petclinic').respond_with_data(status=404)
+
+    with patch.object(sys, 'argv', get_test_args_github_to_gitea(httpserver) + ['--dry-run']):
+        git_platforms_synchro.main()
+
+    assert 'Repository does not exist on "to" plaform, create it' in caplog.text
+    assert 'Dry-run mode, skipping repository creation and synchronization' in caplog.text
+
+
 def test_from_github_to_gitea_repo_exist(httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
     prepare_github_with_spring_projects(httpserver)
 
