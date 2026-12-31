@@ -72,21 +72,6 @@ def configure_remote_to(repo: Repo, clone_url_to: str, proxy: str = '', ssl_veri
     repo.config_writer().set_value(GIT_CONFIG_HTTP_PREFIX + ' "' + clone_url_to + '"', 'postBuffer', '524288000').release()
 
 
-def repo_mirror(create_repo: bool, dry_run: bool, clone_url_from: str, login_from: str, password_from: str, proxy_from: str, disable_ssl_verify_from: bool,
-                git_to: GitClient, proxy_to: str, disable_ssl_verify_to: bool, org_to: str, repo: str, description: str = ''):
-    if dry_run:
-        logger.info('    Dry-run mode, skipping repository creation and mirroring.')
-        return
-    if create_repo:
-        git_to.create_repo(org_to, repo, description)
-    clone_url_to = git_to.get_repo_clone_url(org_to, repo)
-    set_git_credentials(login_from, password_from)
-    repo_from_cloned = git_clone(url=clone_url_from, mirror=True, disable_ssl_verify=disable_ssl_verify_from, proxy=proxy_from)
-    configure_remote_to(repo_from_cloned, clone_url_to, proxy_to, not disable_ssl_verify_to)
-    set_git_credentials(git_to.get_login_or_token(), git_to.get_password())
-    repo_from_cloned.remote(GIT_REMOTE_TO).push(mirror=True).raise_if_error()
-
-
 def repo_tags_sync(args, clone_url_from: str, git_from: GitClient, git_to: GitClient, repo: str, branches_updated: int) -> bool:
     if args.dry_run:
         logger.info('    Dry-run mode, skipping tags synchronization.')
@@ -191,14 +176,14 @@ def main() -> int:
         total_repos_scanned += 1
         clone_url_from = git_from.get_repo_clone_url(args.from_org, repo)
 
-        # New repo to create and mirror
+        # New repo to create if not exist
         if not git_to.has_repo(args.to_org, repo):
-            logger.info('    Repository does not exist on "to" plaform, create as mirror...')
-            total_repos_updated += 1
+            logger.info('    Repository does not exist on "to" plaform, create it...')
+            if args.dry_run:
+                logger.info('    Dry-run mode, skipping repository creation and synchronization.')
+                continue
             description = git_from.get_repo_description(args.from_org, repo)
-            repo_mirror(True, args.dry_run, clone_url_from, args.from_login, args.from_password, args.from_proxy, args.from_disable_ssl_verify,
-                        git_to, args.to_proxy, args.to_disable_ssl_verify, args.to_org, repo, args.to_description_prefix + (description if description is not None else ''))
-            continue
+            git_to.create_repo(args.to_org, repo, (description if description is not None else ''))
 
         # Branches on "from", skip if no commits
         branches_commits_from = git_from.get_branches(args.from_org, repo)
@@ -206,25 +191,8 @@ def main() -> int:
             logger.info('    Repository has no branches on "from" platform, skipping.')
             continue
 
-        # Branches on "to", mirror repo if empty
+        # Branches on "to"
         branches_commits_to = git_to.get_branches(args.to_org, repo)
-        if len(branches_commits_to) == 0:
-            logger.info('    Repository has no branches on "to" platform, synchronize as mirror...')
-            total_repos_updated += 1
-            repo_mirror(
-                False,
-                args.dry_run,
-                clone_url_from,
-                args.from_login,
-                args.from_password,
-                args.from_proxy,
-                args.from_disable_ssl_verify,
-                git_to,
-                args.to_proxy,
-                args.to_disable_ssl_verify,
-                args.to_org,
-                repo)
-            continue
 
         # Sync branches
         branches_scanned, branches_updated = repo_branches_sync(

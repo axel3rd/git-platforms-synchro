@@ -21,13 +21,11 @@ def load_json(file: str, url_to_mock: str = None, url_replacement: str = None):
         return json.loads(content)
 
 
-def mock_cloned_repo(httpserver: HTTPServer, bare: bool = False):
+def mock_cloned_repo(httpserver: HTTPServer):
     delete_temporary_repo_git_directory(force_if_test_mode=True)
     os.environ[ENV_TEST_MODE] = 'true'
-    suffix = ''
-    if bare:
-        suffix = '.bare'
-    with tarfile.open('tests/resources/spring-petclinic.git' + suffix + '.tgz', 'r:gz') as tar:  # NOSONAR : Just for test
+
+    with tarfile.open('tests/resources/spring-petclinic.git.tgz', 'r:gz') as tar:  # NOSONAR : Just for test
         tar.extractall(path=TMP_REPO_GIT_DIRECTORY, filter='fully_trusted')
 
     # Replace remote origin URL to point to httpserver
