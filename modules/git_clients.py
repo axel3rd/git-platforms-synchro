@@ -1,9 +1,16 @@
 import sys
 import re
+import os
+import tarfile
 from abc import ABC
+from git import Repo
+from pathlib import Path
 from requests import Session
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
+from modules.git_filesystem_config import GitLocalRepoConfigJsonObject
+from modules.utils import delete_temporary_repo_git_directory
+
 try:
     from atlassian import Bitbucket
     BITBUCKET_AVAILABLE = True
@@ -37,7 +44,10 @@ MSG_EMPTY_ORG = 'Organization name cannot be empty.'
 MSG_EMPTY_REPO = 'Repository name cannot be empty.'
 MSG_EMPTY_BRANCH = 'Branch name cannot be empty.'
 MSG_GERRIT_ORG = 'Gerrit organization name should be empty.'
+MSG_FILE_ORG = 'File organization name should be empty.'
 MSG_CREATE_REPO_DESCRIPTION = 'TODO - Provide a description for this repository.'
+
+FILE_TAR_GZ_SUFFIX = '.tar.gz'
 
 
 def check_input_empty(param: str, message: str):
@@ -60,6 +70,14 @@ def apply_retry(session: Session):
     adapter = HTTPAdapter(max_retries=retry_strategy)
     session.mount("http://", adapter)
     session.mount("https://", adapter)
+
+
+def check_git_platform(sys_env: bool, type: str, type_wanted: str, url: str):
+    if not sys_env:
+        return False
+    if type is not None and type.strip() != '':
+        return type_wanted.casefold() == type.casefold()
+    return type_wanted.casefold() in url.casefold()
 
 
 class GitClient(ABC):
@@ -106,6 +124,18 @@ class GitClient(ABC):
 
     def delete_branch(self, org: str, repo: str, branch: str):
         # Should delete the repository branch the platform
+        pass
+
+    def do_before_push(self, org: str, repo: str):
+        # Operations to do before pushing to the repository (e.g., create repo if not exists)
+        pass
+
+    def do_after_push(self, org: str, repo: str):
+        # Operations to do after pushing to the repository (e.g., any updates)
+        pass
+
+    def do_after_repo_sync(self, org: str, repo: str):
+        # Operations to do after synchronizing the repository (e.g., any updates)
         pass
 
 
@@ -502,26 +532,127 @@ class GitLabClient(GitClient):
         self.gitlab.projects.get(str(org + '/' + repo)).branches.delete(branch)
 
 
-def check_git_plaform(sys_env: bool, type: str, type_wanted: str, url: str):
-    if sys_env and ((type is not None and type_wanted.casefold() == type.casefold()) or type_wanted in url):
-        return True
-    return False
+class FileClient(GitClient):
+
+    def load_repo_config(self, repo: str) -> GitLocalRepoConfigJsonObject:
+        config = GitLocalRepoConfigJsonObject(self.url + '/' + repo + '.json')
+        return config
+
+    def __init__(self, url, login_or_token: str = None, password: str = None, ssl_verify: bool = True, proxy: str = None):
+        if proxy is not None:
+            raise NotImplementedError('Proxy not implemented yet for FileClient.')
+        check_input_empty(login_or_token, 'File login (or token) name should be empty.')
+        check_input_empty(password, 'File password (or token) name should be empty.')
+        self.url = url.removeprefix('file://')
+
+    def get_url(self) -> str:
+        return self.url
+
+    def get_repos(self, org: str) -> list:
+        check_input_empty(org, MSG_FILE_ORG)
+        return [
+            f.stem
+            for f in Path(self.url).glob("*.json")
+            if f.is_file()
+        ]
+
+    def has_repo(self, org: str, repo: str) -> bool:
+        check_input_empty(org, MSG_FILE_ORG)
+        check_input(repo, MSG_EMPTY_REPO)
+        if os.path.exists(self.url + '/' + repo + '.json'):
+            return True
+        return False
+
+    def get_repo_description(self, org: str, repo: str) -> str:
+        check_input_empty(org, MSG_FILE_ORG)
+        check_input(repo, MSG_EMPTY_REPO)
+        config = self.load_repo_config(repo)
+        return config.description
+
+    def get_repo_clone_url(self, org: str, repo: str) -> str:
+        check_input_empty(org, MSG_FILE_ORG)
+        check_input(repo, MSG_EMPTY_REPO)
+        return Repo(self.url + '/' + repo).git_dir
+
+    def get_branches(self, org: str, repo: str) -> dict:
+        check_input_empty(org, MSG_FILE_ORG)
+        check_input(repo, MSG_EMPTY_REPO)
+        config = self.load_repo_config(repo)
+        return config.branches
+
+    def get_tags(self, org: str, repo: str) -> dict:
+        check_input_empty(org, MSG_FILE_ORG)
+        check_input(repo, MSG_EMPTY_REPO)
+        config = self.load_repo_config(repo)
+        return config.tags
+
+    def create_repo(self, org: str, repo: str, description: str = MSG_CREATE_REPO_DESCRIPTION):
+        check_input_empty(org, MSG_FILE_ORG)
+        check_input(repo, MSG_EMPTY_REPO)
+        config = self.load_repo_config(repo)
+        config.name = repo
+        config.description = description
+        config.save()
+
+    def delete_branch(self, org: str, repo: str, branch: str):
+        check_input_empty(org, MSG_FILE_ORG)
+        check_input(repo, MSG_EMPTY_REPO)
+        raise NotImplementedError('Delete branch not implemented for FileClient (Not really any functional meaning).')
+
+    def do_before_push(self, org: str, repo: str):
+        check_input_empty(org, MSG_FILE_ORG)
+        check_input(repo, MSG_EMPTY_REPO)
+        repo_path = self.url + '/' + repo
+        if not os.path.exists(repo_path):
+            if os.path.exists(repo_path + FILE_TAR_GZ_SUFFIX):
+                with tarfile.open(repo_path + FILE_TAR_GZ_SUFFIX, "r:gz") as tar:
+                    tar.extractall(path=repo_path, filter='fully_trusted')
+            os.makedirs(os.path.dirname(repo_path), exist_ok=True)
+            Repo.init(repo_path, bare=True)
+
+    def do_after_push(self, org: str, repo: str):
+        check_input_empty(org, MSG_FILE_ORG)
+        check_input(repo, MSG_EMPTY_REPO)
+        # Updating branches and tags in the JSON file after push
+        config = self.load_repo_config(repo)
+        git_repo = Repo(self.url + '/' + repo)
+        for branch in git_repo.branches:
+            config.add_branch(branch.name, branch.commit.hexsha)
+        for tag in git_repo.tags:
+            config.add_tag(tag.name, tag.commit.hexsha)
+        config.save()
+
+    def _reset_owner(self, tarinfo):
+        tarinfo.uid = 0
+        tarinfo.gid = 0
+        tarinfo.uname = ""
+        tarinfo.gname = ""
+        return tarinfo
+
+    def do_after_repo_sync(self, org: str, repo: str):
+        check_input_empty(org, MSG_FILE_ORG)
+        check_input(repo, MSG_EMPTY_REPO)
+        with tarfile.open(self.url + '/' + repo + FILE_TAR_GZ_SUFFIX, "w:gz") as tar:
+            tar.add(self.url + '/' + repo, arcname='.', filter=self._reset_owner)
+        delete_temporary_repo_git_directory(path=self.url + '/' + repo, force_if_test_mode=True)
 
 
 class GitClientFactory:
     @staticmethod
     def create_client(url, type: str = None, login_or_token: str = None, password: str = None,
                       ssl_verify: bool = True, proxy: str = None) -> GitClient:
-        if check_git_plaform(BITBUCKET_AVAILABLE, type, 'bitbucket', url):
+        if check_git_platform(BITBUCKET_AVAILABLE, type, 'bitbucket', url):
             return BitbucketClient(url, login_or_token, password, ssl_verify, proxy)
-        elif check_git_plaform(GERRIT_AVAILABLE, type, 'gerrit', url):
+        elif check_git_platform(GERRIT_AVAILABLE, type, 'gerrit', url):
             return GerritCodeReviewClient(url, login_or_token, password, ssl_verify, proxy)
-        elif check_git_plaform(GITEA_AVAILABLE, type, 'gitea', url):
+        elif check_git_platform(GITEA_AVAILABLE, type, 'gitea', url):
             return GiteaClient(url, login_or_token, password, ssl_verify, proxy)
-        elif check_git_plaform(GITHUB_AVAILABLE, type, 'github', url):
+        elif check_git_platform(GITHUB_AVAILABLE, type, 'github', url):
             return GitHubClient(url, login_or_token, password, ssl_verify, proxy)
-        elif check_git_plaform(GITLAB_AVAILABLE, type, 'gitlab', url):
+        elif check_git_platform(GITLAB_AVAILABLE, type, 'gitlab', url):
             return GitLabClient(url, login_or_token, password, ssl_verify, proxy)
+        elif check_git_platform(True, type, 'file', url):
+            return FileClient(url, login_or_token, password, ssl_verify, proxy)
         else:
             raise ValueError(
                 f'Type "{type}" not supported or not detected from URL "{url}". Or python client dependency not installed - Bitbucket (atlassian-python-api): {BITBUCKET_AVAILABLE}, Gerrit (python-gerrit-api): {GERRIT_AVAILABLE}, Gitea (py-gitea): {GITEA_AVAILABLE}, GitLab (python-gitlab): {GITLAB_AVAILABLE}, GitHub (PyGithub): {GITHUB_AVAILABLE}.')

@@ -72,7 +72,7 @@ def configure_remote_to(repo: Repo, clone_url_to: str, proxy: str = '', ssl_veri
     repo.config_writer().set_value(GIT_CONFIG_HTTP_PREFIX + ' "' + clone_url_to + '"', 'postBuffer', '524288000').release()
 
 
-def repo_tags_sync(args, clone_url_from: str, git_from: GitClient, git_to: GitClient, repo: str, branches_updated: int) -> bool:
+def repo_tags_sync(args, git_from: GitClient, git_to: GitClient, repo: str, branches_updated: int) -> bool:
     if args.dry_run:
         logger.info('    Dry-run mode, skipping tags synchronization.')
         return False
@@ -81,14 +81,17 @@ def repo_tags_sync(args, clone_url_from: str, git_from: GitClient, git_to: GitCl
     tags_commits_to = git_to.get_tags(args.to_org, repo)
     if branches_updated > 0 or set(tags_commits_from.keys()).issubset(set(tags_commits_to.keys())):
         return False
-
     logger.info('    All branches already synchronized, do tags only...')
     set_git_credentials(git_from.get_login_or_token(), git_from.get_password())
+    git_from.do_before_push(args.from_org, repo)
+    clone_url_from = git_from.get_repo_clone_url(args.from_org, repo)
     repo_from_cloned = git_clone(url=clone_url_from, disable_ssl_verify=args.from_disable_ssl_verify, proxy=args.from_proxy)
+    git_to.do_before_push(args.to_org, repo)
     clone_url_to = git_to.get_repo_clone_url(args.to_org, repo)
     configure_remote_to(repo_from_cloned, clone_url_to, args.to_proxy, not args.to_disable_ssl_verify)
     set_git_credentials(git_to.get_login_or_token(), git_to.get_password())
     repo_from_cloned.remote(GIT_REMOTE_TO).push(tags=True).raise_if_error()
+    git_to.do_after_push(args.to_org, repo)
     return True
 
 
@@ -100,10 +103,12 @@ def repo_branch_sync(dry_run: bool, clone_url_from: str, login_from: str, passwo
     set_git_credentials(login_from, password_from)
     repo_from_cloned = git_clone(url=clone_url_from, disable_ssl_verify=disable_ssl_verify_from, proxy=proxy_from)
     repo_from_cloned.git.checkout(branch)
+    git_to.do_before_push(org_to, repo)
     clone_url_to = git_to.get_repo_clone_url(org_to, repo)
     configure_remote_to(repo_from_cloned, clone_url_to, proxy_to, not disable_ssl_verify_to)
     set_git_credentials(git_to.get_login_or_token(), git_to.get_password())
     repo_from_cloned.remote(GIT_REMOTE_TO).push(refspec=branch + ':' + branch, tags=with_tags).raise_if_error()
+    git_to.do_after_push(org_to, repo)
 
 
 def repo_branch_delete(dry_run: bool, git: GitClient, org: str, repo: str, branch: str, branches_delete_after_sync: str):
@@ -116,8 +121,7 @@ def repo_branch_delete(dry_run: bool, git: GitClient, org: str, repo: str, branc
     git.delete_branch(org, repo, branch)
 
 
-def repo_branches_sync(args, branches_commits_from: dict, branches_commits_to: dict,
-                       clone_url_from: str, repo: str, git_from: GitClient, git_to: GitClient) -> tuple[int, int]:
+def repo_branches_sync(args, branches_commits_from: dict, repo: str, git_from: GitClient, git_to: GitClient) -> tuple[int, int]:
     """
     Main branches process sync
 
@@ -126,6 +130,7 @@ def repo_branches_sync(args, branches_commits_from: dict, branches_commits_to: d
         int: Numner of branches updated
     """
     branches_scanned = branches_updated = 0
+    branches_commits_to = git_to.get_branches(args.to_org, repo)
     for branch in input_parser.reduce(branches_commits_from.keys(), args.branches_include, args.branches_exclude):
         branches_scanned += 1
         logger.info('    Branch: %s', branch)
@@ -144,10 +149,17 @@ def repo_branches_sync(args, branches_commits_from: dict, branches_commits_to: d
             with_tags_str = ' (with tags)'
         logger.info('        Synchronize branch' + with_tags_str + '...')
         branches_updated += 1
+        git_from.do_before_push(args.from_org, repo)
+        clone_url_from = git_from.get_repo_clone_url(args.from_org, repo)
         repo_branch_sync(args.dry_run, clone_url_from, args.from_login, args.from_password, args.from_proxy, args.from_disable_ssl_verify,
                          git_to, args.to_proxy, args.to_disable_ssl_verify, args.to_org, repo, branch, with_tags)
         repo_branch_delete(args.dry_run, git_from, args.from_org, repo, branch, args.branches_delete_after_sync)
     return branches_scanned, branches_updated
+
+
+def do_after_repo_sync(git: GitClient, org: str, repo: str, branches_updated: int, tag_updated: bool):
+    if branches_updated > 0 or tag_updated:
+        git.do_after_repo_sync(org, repo)
 
 
 def main() -> int:
@@ -174,7 +186,6 @@ def main() -> int:
     for repo in input_parser.reduce(git_from.get_repos(args.from_org), args.repos_include, args.repos_exclude):
         logger.info('Repository: %s', repo)
         total_repos_scanned += 1
-        clone_url_from = git_from.get_repo_clone_url(args.from_org, repo)
 
         # New repo to create if not exist
         if not git_to.has_repo(args.to_org, repo):
@@ -191,16 +202,15 @@ def main() -> int:
             logger.info('    Repository has no branches on "from" platform, skipping.')
             continue
 
-        # Branches on "to"
-        branches_commits_to = git_to.get_branches(args.to_org, repo)
-
         # Sync branches
-        branches_scanned, branches_updated = repo_branches_sync(
-            args, branches_commits_from, branches_commits_to, clone_url_from, repo, git_from, git_to)
+        branches_scanned, branches_updated = repo_branches_sync(args, branches_commits_from, repo, git_from, git_to)
         total_branches_scanned += branches_scanned
 
         # Sync tags if no branches updated and needed (tags different between "from" and "to")
-        tag_updated = repo_tags_sync(args, clone_url_from, git_from, git_to, repo, branches_updated)
+        tag_updated = repo_tags_sync(args, git_from, git_to, repo, branches_updated)
+
+        # Potential post-processing after repo sync
+        do_after_repo_sync(git_to, args.to_org, repo, branches_updated, tag_updated)
 
         # Items updated calculation
         if branches_updated > 0 or tag_updated:

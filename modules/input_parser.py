@@ -26,7 +26,7 @@ def parse():
     parser.add_argument('--from-password', help='Git "from" password.')
     parser.add_argument('--from-org', help='Git "from" organization/user/project.', required=True)
     parser.add_argument('--from-type',
-                        help='Git "from" type (Bitbucket, Gerrit, Gitea, GitLab, GitHub, ... ; To use when cannot be detected from URL).', default='')
+                        help='Git "from" type (Bitbucket, Gerrit, Gitea, GitLab, GitHub, File ... ; To use when cannot be detected from URL).', default='')
     parser.add_argument('--from-proxy', help='Git "from" proxy (with credentials if needed).')
     parser.add_argument('--from-disable-ssl-verify', help='Git "from" disable SSL verification.', action='store_true')
     parser.add_argument('--to-url', required=True, help='Git "to" platform API URL (Required)')
@@ -34,7 +34,7 @@ def parse():
     parser.add_argument('--to-password', help='Git "to" password.')
     parser.add_argument('--to-org', help='Git "to" organization/user/project.', required=True)
     parser.add_argument('--to-type',
-                        help='Git "to" type (Bitbucket, Gitea, Gerrit, GitLab, GitHub, ... ; To use when cannot be detected from URL).', default='')
+                        help='Git "to" type (Bitbucket, Gerrit, Gitea, GitLab, GitHub, File ... ; To use when cannot be detected from URL).', default='')
     parser.add_argument('--to-proxy', help='Git "to" proxy (with credentials if needed).')
     parser.add_argument('--to-disable-ssl-verify', help='Git "to" disable SSL verification.', action='store_true')
     parser.add_argument('--to-description-prefix', help='Description prefix for Git "to" repositories creation.', default='')

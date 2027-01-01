@@ -1,5 +1,7 @@
 import re
 import sys
+import json
+import shutil
 import pytest
 import git_platforms_synchro
 from git import GitCommandError
@@ -434,3 +436,65 @@ def test_from_github_to_gitea_tags_diff_sync(httpserver: HTTPServer, caplog: pyt
     assert 'Already synchronized.' in caplog.text
     assert 'Synchronize branch' not in caplog.text
     assert 'All branches already synchronized, do tags only...' in caplog.text
+
+
+def test_from_github_to_filesystem(tmp_path, httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+    prepare_github_with_spring_projects(httpserver, prepare_branches=False, prepare_tags=False)
+    httpserver.expect_request('/repos/spring-projects/spring-petclinic/branches').respond_with_json([{
+        "name": "main",
+        "commit": {
+            "sha": "5f5879f1ec02aec551c03da2a66bea03c5b34d97",
+            "url": "https://api.github.com/repos/spring-projects/spring-petclinic/commits/5f5879f1ec02aec551c03da2a66bea03c5b34d97"
+        },
+        "protected": False
+    }])
+    httpserver.expect_request('/repos/spring-projects/spring-petclinic/tags').respond_with_data('[]')
+    mock_cloned_repo(httpserver)
+
+    testargs = ['prog', '--from-url', get_url_root(httpserver), '--from-type', 'GitHub', '--from-login', 'foo', '--from-password', 'bar',
+                '--to-url', 'file://' + str(tmp_path), '--to-type', 'file', '--to-login', '', '--to-password', '', '--from-org', 'spring-projects', '--to-org', '', '--repos-include', 'spring-petclinic', '--branches-include', 'main']
+
+    with patch.object(sys, 'argv', testargs):
+        git_platforms_synchro.main()
+
+    assert 'Synchronize branch (with tags)...' in caplog.text
+    assert not 'Already synchronized.' in caplog.text
+    assert not 'All branches already synchronized, do tags only...' in caplog.text
+
+    # Remove sync repo and reexecute, no error because nothing to re-synchronize
+    shutil.rmtree(str(tmp_path) + '/spring-petclinic', ignore_errors=True)
+
+    with patch.object(sys, 'argv', testargs):
+        git_platforms_synchro.main()
+
+    assert 'Already synchronized.' in caplog.text
+    assert not 'All branches already synchronized, do tags only...' in caplog.text
+
+
+def test_from_filesystem_to_github_already_sync(tmp_path, httpserver: HTTPServer, caplog: pytest.LogCaptureFixture):
+    prepare_github_with_spring_projects(httpserver)
+
+    data = {
+        "name": "spring-petclinic",
+        "description": "Sample Spring Boot PetClinic Application",
+        "branches": {
+            "test": "4cdb70782739fd22ebe7412ae1cda8a92d7161b4",
+            "main": "6148ddd9671ccab86a3f0ae2dfa77d833b713ee8"
+        },
+        "tags": {
+            "1.5.x": "1fdc5f22d58eeb8ea2395f81d84854439141a848"
+        }
+    }
+
+    with open(str(tmp_path) + '/spring-petclinic.json', 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False, indent=4)
+
+    mock_cloned_repo(httpserver, dest_path=str(tmp_path) + '/spring-petclinic', origin=str(tmp_path) + '/spring-petclinic')
+
+    testargs = ['prog', '--to-url', get_url_root(httpserver), '--to-type', 'GitHub', '--to-org', 'spring-projects', '--to-login', 'foo', '--to-password', 'bar',
+                '--from-url', 'file://' + str(tmp_path), '--from-type', 'file', '--from-login', '', '--from-password', '', '--from-org', '', '--repos-include', 'spring-petclinic', '--branches-include', 'main']
+
+    with patch.object(sys, 'argv', testargs):
+        git_platforms_synchro.main()
+
+    assert 'Already synchronized.' in caplog.text
