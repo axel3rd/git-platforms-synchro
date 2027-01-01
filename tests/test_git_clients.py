@@ -609,7 +609,7 @@ def test_filesystem_gets(tmp_path):
     assert filesystem.has_repo('', 'test-repo')
     assert not filesystem.has_repo('', 'non-existing-repo')
     filesystem.do_before_push('', 'test-repo')
-    assert str(tmp_path) + '/test-repo' == filesystem.get_repo_clone_url('', 'test-repo')
+    assert str(tmp_path) + os.sep + 'test-repo' == filesystem.get_repo_clone_url('', 'test-repo')
     assert filesystem.get_repo_description('', 'test-repo') == 'Testing repo'
     assert len(filesystem.get_branches('', 'test-repo')) == 2
     assert len(filesystem.get_tags('', 'test-repo')) == 1

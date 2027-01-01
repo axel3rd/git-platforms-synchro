@@ -9,8 +9,8 @@ class GitLocalRepoConfigJsonObject:
     def __init__(self, filename):
         self.filename = Path(filename)
 
-        self._name = ""
-        self._description = ""
+        self._name = ''
+        self._description = ''
         self._branches = {}
         self._tags = {}
 
@@ -27,13 +27,13 @@ class GitLocalRepoConfigJsonObject:
             self.save()
             return self
 
-        with self.filename.open("r", encoding="utf-8") as file:
+        with self.filename.open('r', encoding='utf-8') as file:
             data = json.load(file)
 
-        self.name = data.get("name", "")
-        self.description = data.get("description", "")
-        self.branches = data.get("branches", {})
-        self.tags = data.get("tags", {})
+        self.name = data.get('name', '')
+        self.description = data.get('description', '')
+        self.branches = data.get('branches', {})
+        self.tags = data.get('tags', {})
 
         return self
 
@@ -43,13 +43,13 @@ class GitLocalRepoConfigJsonObject:
         self.filename.parent.mkdir(parents=True, exist_ok=True)
 
         data = {
-            "name": self.name,
-            "description": self.description,
-            "branches": self.branches,
-            "tags": self.tags
+            'name': self.name,
+            'description': self.description,
+            'branches': self.branches,
+            'tags': self.tags
         }
 
-        with self.filename.open("w", encoding="utf-8") as file:
+        with self.filename.open('w', encoding='utf-8') as file:
             json.dump(data, file, indent=4, ensure_ascii=False)
 
         return self
@@ -65,7 +65,7 @@ class GitLocalRepoConfigJsonObject:
     @name.setter
     def name(self, value):
         if not isinstance(value, str):
-            raise TypeError("name must be a string")
+            raise TypeError('name must be a string')
         self._name = value
 
     # --------------------------------------------------
@@ -79,7 +79,7 @@ class GitLocalRepoConfigJsonObject:
     @description.setter
     def description(self, value):
         if not isinstance(value, str):
-            raise TypeError("description must be a string")
+            raise TypeError('description must be a string')
         self._description = value
 
     # --------------------------------------------------
@@ -93,20 +93,20 @@ class GitLocalRepoConfigJsonObject:
     @branches.setter
     def branches(self, value):
         if not isinstance(value, dict):
-            raise TypeError("branches must be a dictionary")
+            raise TypeError('branches must be a dictionary')
 
         if not all(
             isinstance(k, str) and isinstance(v, str)
             for k, v in value.items()
         ):
-            raise TypeError("branches must contain string names and commits")
+            raise TypeError('branches must contain string names and commits')
 
         self._branches = value.copy()
 
     def add_branch(self, name, commit):
         """Add or update a branch commit."""
         if not isinstance(name, str) or not isinstance(commit, str):
-            raise TypeError("branch name and commit must be strings")
+            raise TypeError('branch name and commit must be strings')
 
         self._branches[name] = commit
         return self
@@ -140,20 +140,20 @@ class GitLocalRepoConfigJsonObject:
     @tags.setter
     def tags(self, value):
         if not isinstance(value, dict):
-            raise TypeError("tags must be a dictionary")
+            raise TypeError('tags must be a dictionary')
 
         if not all(
             isinstance(k, str) and isinstance(v, str)
             for k, v in value.items()
         ):
-            raise TypeError("tags must contain string names and commits")
+            raise TypeError('tags must contain string names and commits')
 
         self._tags = value.copy()
 
     def add_tag(self, name, commit):
         """Add or update a tag commit."""
         if not isinstance(name, str) or not isinstance(commit, str):
-            raise TypeError("tag name and commit must be strings")
+            raise TypeError('tag name and commit must be strings')
 
         self._tags[name] = commit
         return self
@@ -182,8 +182,8 @@ class GitLocalRepoConfigJsonObject:
 
     def clear(self):
         """Reset all configuration values."""
-        self._name = ""
-        self._description = ""
+        self._name = ''
+        self._description = ''
         self._branches = {}
         self._tags = {}
         return self
@@ -191,10 +191,10 @@ class GitLocalRepoConfigJsonObject:
     def to_dict(self):
         """Return configuration as a dictionary."""
         return {
-            "name": self.name,
-            "description": self.description,
-            "branches": self.branches,
-            "tags": self.tags
+            'name': self.name,
+            'description': self.description,
+            'branches': self.branches,
+            'tags': self.tags
         }
 
     def __repr__(self):
