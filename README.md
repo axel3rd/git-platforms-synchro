@@ -13,10 +13,11 @@ Synchronize branches of repositories from a Git platform to another (with rebase
 
 **Supported platforms**:
 - Bitbucket
-- Gerrit Code Review (with limitation)
+- Gerrit Code Review
 - Gitea
 - GitHub
 - GitLab
+- File _(See [Particularities](#Particularities) for details)_
 
 ## Usage
 
@@ -59,7 +60,7 @@ options:
                         Git "from" password.
   --from-org FROM_ORG   Git "from" organization/user/project.
   --from-type FROM_TYPE
-                        Git "from" type (Bitbucket, Gerrit, Gitea, GitLab, GitHub, ... ; To use when cannot be detected from URL).
+                        Git "from" type (Bitbucket, Gerrit, Gitea, GitLab, GitHub, File ... ; To use when cannot be detected from URL).
   --from-proxy FROM_PROXY
                         Git "from" proxy (with credentials if needed).
   --from-disable-ssl-verify
@@ -69,7 +70,7 @@ options:
   --to-password TO_PASSWORD
                         Git "to" password.
   --to-org TO_ORG       Git "to" organization/user/project.
-  --to-type TO_TYPE     Git "to" type (Bitbucket, Gitea, Gerrit, GitLab, GitHub, ... ; To use when cannot be detected from URL).
+  --to-type TO_TYPE     Git "to" type (Bitbucket, Gerrit, Gitea, GitLab, GitHub, File ... ; To use when cannot be detected from URL).
   --to-proxy TO_PROXY   Git "to" proxy (with credentials if needed).
   --to-disable-ssl-verify
                         Git "to" disable SSL verification.
@@ -90,13 +91,27 @@ options:
                         Log level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
 ```                        
 
-## Known issues
+## Particularities
 
-On Gerrit, when a repository is created and mirrored with `git push --porcelain --mirror -- sync-to`, access permission error:
+### Type File(System)
+
+Type _File_ (which is FileSystem) is for a for 2 steps synchronization:
 
 ```
-[remote rejected] (prohibited by Gerrit: project state does not permit write)
+1) Git Platform A -> local filesystem
+2) Transfer directory content (FTP, hard-drive, ...)
+3) local filesystem -> Git Platform B
 ```
+
+**Considerations**:
+
+- _URL_ prefix should be `file:///<home/somewhere>`
+- _org_, _login_, _password_ should be blank values
+
+**Note**:
+
+- Each repositories are saved with a `.tar.gz` file and a `.json` file (containing synchronized data).
+- To optimize synchronization, do no delete `.json` files between recurrent synchronizations.
 
 ## Development
 

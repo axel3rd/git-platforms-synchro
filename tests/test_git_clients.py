@@ -1,7 +1,10 @@
+import os
 import re
+import json
 import pytest
+from pathlib import Path
 from pytest_httpserver import HTTPServer
-from modules.git_clients import GitClientFactory, GitClient, check_input, check_input_empty
+from modules.git_clients import GitClientFactory, GitClient, check_input, check_input_empty, check_git_platform
 from tests.test_utils import get_url_root, expect_request
 from requests import exceptions
 from github import GithubException
@@ -23,6 +26,20 @@ def test_interface():
     client.create_repo('org', 'repo')
     client.create_repo('org', 'repo', 'description')
     client.delete_branch('org', 'repo', 'branch')
+    client.do_before_push('org', 'repo')
+    client.do_after_push('org', 'repo')
+    client.do_after_repo_sync('org', 'repo')
+
+
+def test_check_git_plaforms():
+    assert not check_git_platform(False, 'github', 'github', 'https://api.github.com')
+    assert check_git_platform(True, 'github', 'github', 'https://api.github.com')
+    assert check_git_platform(True, '', 'github', 'https://api.github.com')
+    assert check_git_platform(True, None, 'github', 'https://api.github.com')
+    assert not check_git_platform(True, None, 'github', 'https://api.gitlab.com')
+    assert check_git_platform(True, None, 'github', 'file://somewhere/github')
+    assert check_git_platform(True, None, 'file', 'file://somewhere/github')
+    assert not check_git_platform(True, 'file', 'github', 'file://somewhere/github')
 
 
 def test_check_inputs():
@@ -570,3 +587,52 @@ def test_gerrit_delete_branch_not_exist(httpserver: HTTPServer):
 
     with pytest.raises(exceptions.HTTPError, match='404'):
         gerrit.delete_branch('', 'test-repo', 'test')
+
+
+def test_filesystem_gets(tmp_path):
+    filesystem = GitClientFactory.create_client('file://' + str(tmp_path), 'file', '', '')
+    data = {
+        "name": "test-repo",
+        "description": "Testing repo",
+        "branches": {
+            "test": "4cdb70782739fd22ebe7412ae1cda8a92d7161b4",
+            "master": "e31743809b976ba39da39138aeebf36f8d264fd9"
+        },
+        "tags": {
+            "tag-1": "1fdc5f22d58eeb8ea2395f81d84854439141a848"
+        }
+    }
+    with open(str(tmp_path) + '/test-repo.json', 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False, indent=4)
+
+    assert len(filesystem.get_repos('')) == 1
+    assert filesystem.has_repo('', 'test-repo')
+    assert not filesystem.has_repo('', 'non-existing-repo')
+    filesystem.do_before_push('', 'test-repo')
+    assert str(tmp_path) + os.sep + 'test-repo' == filesystem.get_repo_clone_url('', 'test-repo')
+    assert filesystem.get_repo_description('', 'test-repo') == 'Testing repo'
+    assert len(filesystem.get_branches('', 'test-repo')) == 2
+    assert len(filesystem.get_tags('', 'test-repo')) == 1
+    assert filesystem.get_branches('', 'test-repo')['test'] == '4cdb70782739fd22ebe7412ae1cda8a92d7161b4'
+    assert filesystem.get_tags('', 'test-repo')['tag-1'] == '1fdc5f22d58eeb8ea2395f81d84854439141a848'
+
+
+def test_filesystem_create_repo_and_empty_branches_tags(tmp_path):
+    filesystem = GitClientFactory.create_client('file://' + str(tmp_path), 'file', '', '')
+    filesystem.create_repo('', 'test-repo', 'test-description')
+
+    file = str(tmp_path) + '/test-repo.json'
+    assert os.path.exists(file)
+
+    data = json.loads(Path(file).read_text(encoding='utf-8'))
+    assert data['name'] == 'test-repo'
+    assert data['description'] == 'test-description'
+
+    assert len(filesystem.get_branches('', 'test-repo')) == 0
+    assert len(filesystem.get_tags('', 'test-repo')) == 0
+
+
+def test_filesystem_delete_branch(tmp_path):
+    filesystem = GitClientFactory.create_client('file://' + str(tmp_path), 'file', '', '')
+    with pytest.raises(NotImplementedError, match=re.escape('Delete branch not implemented for FileClient (Not really any functional meaning).')):
+        filesystem.delete_branch('', 'test-repo', 'test')
