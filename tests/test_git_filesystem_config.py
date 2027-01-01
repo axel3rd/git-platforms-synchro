@@ -1,5 +1,5 @@
 import json
-from pytest import raises
+import pytest
 from modules.git_filesystem_config import GitLocalRepoConfigJsonObject
 
 
@@ -137,24 +137,24 @@ def test_errors(tmp_path):
     config = GitLocalRepoConfigJsonObject(file_path)
     config.load()
 
-    with raises(TypeError):
+    with pytest.raises(TypeError):
         config.name = 123
-    with raises(TypeError):
+    with pytest.raises(TypeError):
         config.description = 123
-    with raises(TypeError):
+    with pytest.raises(TypeError):
         config.branches = 123
-    with raises(TypeError):
+    with pytest.raises(TypeError):
         config.tags = 123
-    with raises(TypeError):
+    with pytest.raises(TypeError):
         config.add_branch(123, 'commit1')
-    with raises(TypeError):
+    with pytest.raises(TypeError):
         config.add_branch('name', 123)
-    with raises(TypeError):
+    with pytest.raises(TypeError):
         config.add_branch(123, 123)
 
-    with raises(TypeError):
+    with pytest.raises(TypeError):
         config.add_tag(123, 'commit1')
-    with raises(TypeError):
+    with pytest.raises(TypeError):
         config.add_tag('name', 123)
-    with raises(TypeError):
+    with pytest.raises(TypeError):
         config.add_tag(123, 123)
